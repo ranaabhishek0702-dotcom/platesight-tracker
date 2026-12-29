@@ -1,42 +1,139 @@
 # PlateSight Tracker
 
-Video in, plate events out. Upload a traffic clip and every number plate is tracked across
-frames, read once on its best frame, and logged as a single searchable event with timings,
-confidences and an Indian-format check.
+**Video in, plate events out.** Upload a traffic clip and every number plate is tracked across frames, read once on its best frame, and logged as a single searchable event.
 
-A plate that is visible for 36 frames produces **one** row, not 36.
+[![Live demo](https://img.shields.io/badge/live%20demo-coming%20soon-lightgrey)](#live-demo)
+[![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-3776AB?logo=python&logoColor=white)](requirements.txt)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.162-009688?logo=fastapi&logoColor=white)](app.py)
+[![ONNX Runtime](https://img.shields.io/badge/ONNX%20Runtime-CPU%20only-005CED?logo=onnx&logoColor=white)](requirements.txt)
+[![License](https://img.shields.io/badge/code%20MIT%20%C2%B7%20weights%20AGPL--3.0-blue)](LICENSE)
 
-- Detector: fine-tuned YOLOv8n exported to ONNX (`models/plate_detector_yolo.onnx`)
-- OCR: RapidOCR, ONNX Runtime
-- No PyTorch, no Ultralytics at runtime - CPU only
-- Stack: FastAPI + SQLite + server-rendered pages, no frontend build step
+![Dashboard with tracked plate events](docs/dashboard.png)
 
-## What it does
-
-1. **Upload** a video (or a single image for a quick check) on the web UI.
-2. **Detect** plates per frame with the ONNX detector.
-3. **Track** them: an IoU + centroid tracker keeps one identity per physical plate, so the
-   same plate keeps the same track ID across frames even when it moves fast.
-4. **Read once per track**, on the frame the tracker scored best (confidence x box size),
-   instead of running OCR on every frame.
-5. **Log** an event row: plate text, first seen, last seen, frame count, best detector
-   confidence, OCR confidence, Indian-format validity, source video.
-6. **Browse** a dashboard with newest-first events, search by plate substring or video name,
-   and a count summary.
+A plate that is visible for 36 frames produces **one row, not 36**. That is the whole point of
+the project: the single-image demo answers "what does this plate say", this one answers "which
+plates went past, when, and how sure am I".
 
 ## How it works
 
-```
-video ──> decode ──> YOLOv8n (ONNX) ──> IoU tracker ──> best-frame crop
-                                                              │
-                                                     OCR once per track
-                                                              │
-                             Indian format validator ──> SQLite event
-                                                              │
-                                            dashboard / JSON API + annotated video
+```mermaid
+flowchart LR
+    V[video upload] --> D[YOLOv8n plate detector<br/>ONNX Runtime, CPU]
+    D --> T[IoU + centroid tracker<br/>one ID per physical plate]
+    T --> B[best frame per track<br/>confidence x box area]
+    B --> O[OCR once per track<br/>RapidOCR]
+    O --> F[Indian format validator]
+    F --> DB[(SQLite events)]
+    DB --> UI[dashboard: search, counts]
+    DB --> API[JSON API]
+    DB --> MP4[annotated video]
 ```
 
-Files:
+1. **Detect** - fine-tuned YOLOv8n exported to ONNX, letterbox + NMS, CPU only.
+2. **Track** - IoU matching against the predicted next box, centroid fallback for fast motion,
+   track confirmed after 3 frames, dropped after ~1 second unseen.
+3. **Read once** - OCR runs on the single best crop of each track, not every frame.
+4. **Validate** - standard `SS RR L DDDD`, Delhi `DL R L DDDD` and BH-series syntax, with
+   position-aware character correction.
+5. **Log** - one SQLite row per plate sighting, plus thumbnails and an annotated MP4.
+
+No PyTorch, no Ultralytics at runtime. FastAPI + SQLite + server-rendered pages, no frontend
+build step.
+
+## Results on a real clip
+
+Kolkata street traffic, 1440p, 10.5 s, processed at 1600 px wide on **one CPU core**:
+
+| Metric | Value |
+| --- | --- |
+| Frames processed | 251 (10.5 s @ 23.98 fps) |
+| Tracks created | 6 |
+| Tracks confirmed (3+ frames) | 3 |
+| Events logged | 3 |
+| Wall time, detection + tracking + OCR | 27.9 s (0.11 s per frame) |
+| OCR calls | 3 - one per track, not 251 |
+| Best event | `WB02AX4119`, 36 frames on screen, **1 row**, 89% OCR, 63% detector |
+| Format check | 2 of 3 events valid WB plates, 1 flagged "format not verified" |
+
+Track IDs and read text drawn on the processed output:
+
+![Frame from the annotated output](docs/tracked-frame.jpg)
+
+Second clip, same code path, wide junction shot: 5 confirmed tracks, **0 readable plates** -
+the detector finds distant plates, OCR cannot read them. That limit is why the next-steps list
+starts with tiling.
+
+## Quick start
+
+```bash
+git clone https://github.com/ranaabhishek0702-dotcom/platesight-tracker
+cd platesight-tracker
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python app.py                       # http://localhost:8000
+```
+
+**Python 3.10, 3.11 or 3.12.** `rapidocr-onnxruntime` declares `Requires-Python <3.13`, so
+`pip install` fails on 3.13 whichever version you pin. Use 3.12 if unsure.
+
+Docker:
+
+```bash
+docker build -t platesight-tracker .
+docker run -p 8000:8000 platesight-tracker
+```
+
+Render (free tier): `render.yaml` is included, the app reads `PORT`, health check is `/healthz`.
+Mount a disk at `DATA_DIR` (default `./data`) if events should survive a redeploy - the SQLite
+database, thumbnails and annotated videos all live there.
+
+Upload a 10-second 1080p clip. Frame stride 2 or 3 trades accuracy for speed on longer clips.
+
+### Live demo
+
+Coming after the first deploy - this line and the badge above get the URL.
+
+## API
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /` | Dashboard, `?q=` filters by plate substring, raw read or video name |
+| `POST /upload` | Multipart upload: `file`, optional `stride` (1-4) |
+| `GET /jobs/{id}` | Job status, annotated video, events from that clip |
+| `GET /api/events` | JSON events + counts, `?q=`, `?job_id=`, `?limit=` |
+| `GET /healthz` | Liveness probe |
+
+```bash
+# upload a clip (returns 303 to the job page)
+curl -F "file=@traffic.mp4" -F "stride=1" http://localhost:8000/upload
+
+# search logged events
+curl "http://localhost:8000/api/events?q=WB02"
+
+# events from one job
+curl "http://localhost:8000/api/events?job_id=3f0049f70506"
+```
+
+```json
+{
+  "events": [
+    {
+      "plate_text": "WB02AX4119",
+      "is_valid": 1,
+      "first_seen_s": 8.97,
+      "last_seen_s": 10.43,
+      "frame_count": 36,
+      "det_conf": 0.629,
+      "ocr_conf": 0.889,
+      "video_name": "vid-d.mp4",
+      "thumbnail": "3f0049f70506-t6.jpg"
+    }
+  ],
+  "stats": {"events": 3, "plates": 3, "valid": 2, "videos": 1}
+}
+```
+
+## Layout
 
 | Path | What it is |
 | --- | --- |
@@ -44,102 +141,52 @@ Files:
 | `src/detector.py` | YOLOv8 ONNX detector (letterbox + NMS) |
 | `src/tracker.py` | IoU + centroid tracker, best-frame selection |
 | `src/pipeline.py` | Video/image processing, event building, annotated output |
-| `src/plate_ocr.py` | RapidOCR passes (fast rec-only, DBNet, CLAHE fallback) |
+| `src/plate_ocr.py` | RapidOCR passes: fast rec-only, DBNet, CLAHE fallback |
 | `src/plate_format.py` | Indian plate syntax validation and correction |
 | `src/db.py` | SQLite schema and queries |
 | `templates/`, `static/` | Server-rendered UI, one stylesheet |
 
-## Quick start
+## Limits
 
-**Python 3.10, 3.11 or 3.12.** `rapidocr-onnxruntime` declares `Requires-Python <3.13`, so
-`pip install` fails on 3.13 no matter which version of it you pin. Use 3.12 if unsure.
-
-```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-python app.py                     # http://localhost:8000
-```
-
-Upload a clip on the dashboard. A 10-second 1080p clip is a good size for a free CPU tier.
-Frame stride 2 or 3 trades accuracy for speed on longer clips.
-
-Docker (used for Render):
-
-```bash
-docker build -t platesight-tracker .
-docker run -p 8000:8000 platesight-tracker
-```
-
-`render.yaml` is included; the app reads `PORT`, so a free Render Docker web service works
-without changes. `DATA_DIR` (default `./data`) holds uploads, the SQLite database, thumbnails
-and annotated videos - mount a disk there if you want events to survive a redeploy.
-
-## API
-
-| Endpoint | Purpose |
-| --- | --- |
-| `GET /` | Dashboard (search: `?q=WB02`) |
-| `POST /upload` | Multipart upload: `file`, optional `stride` (1-4) |
-| `GET /jobs/{id}` | Job status, annotated video, events from that clip |
-| `GET /api/events?q=&job_id=&limit=` | JSON events + counts |
-| `GET /healthz` | Liveness |
-
-## Measured on a real clip
-
-Kolkata street traffic, 1440p, 10.5 s (251 frames), processed at 1600 px wide on **one CPU
-core**:
-
-| Metric | Value |
-| --- | --- |
-| Processing time | 27.9 s (0.11 s/frame, detection + tracking + 3 OCR calls) |
-| Tracks confirmed | 3 of 6 (tracks need 3+ frames) |
-| Events logged | 3 |
-| Best event | `WB02AX4119`, visible 36 frames, 1 row, 89% OCR, 63% detector |
-
-## Honest limits
-
-- **Small or distant plates are not read.** A second clip (13.8 s, wide junction shot) gave
-  5 confirmed tracks and 0 readable plates: the detector found them, OCR could not. Plates
-  need roughly 80+ px of width in the processed frame.
-- **One OCR per track means a wrong read stays wrong.** If the best frame is blurred, the
-  event carries that text. There is no multi-frame voting yet; the raw read is stored next to
-  the corrected text so a bad correction is visible.
-- **No cross-clip identity.** The same plate in two videos is two events. Merging by plate
-  text inside one clip (gap <= 2.5 s) is the only dedupe.
-- **Tracker is IoU only** - no appearance embedding, so two plates that cross paths and swap
-  positions can swap IDs.
-- **Format validity is a syntax check**, not a registry lookup: `WB02AX4119` passing means it
-  looks like a West Bengal plate, not that the vehicle exists.
-- **No accuracy benchmark.** The numbers above are per-clip measurements, not a recall or
-  precision figure on a labelled test set.
-- Annotated output is re-encoded with `mp4v`; a 14-second 1600 px clip is ~70 MB, so clean up
-  `data/media` on a small disk.
+- **Small or distant plates are not read.** Roughly 80+ px of plate width in the processed
+  frame; the wide junction clip gave 5 tracks and 0 reads.
+- **One OCR per track means a wrong best frame stays wrong.** The raw read is stored next to
+  the corrected text, so a bad correction is visible instead of hidden.
+- **No cross-clip identity.** The same plate in two videos is two events. The only dedupe is
+  by plate text inside one clip (gap <= 2.5 s).
+- **IoU-only tracker.** No appearance embedding, so two plates that cross and swap positions
+  can swap IDs.
+- **Format validity is a syntax check**, not a registry lookup: a valid event means the text
+  looks like a real Indian plate, not that the vehicle exists.
+- **No accuracy benchmark.** The numbers above are per-clip measurements, not precision or
+  recall on a labelled set.
+- **Annotated output is re-encoded with `mp4v`**: ~12 MB for this 10 s clip, ~70 MB for a
+  14 s clip at 1600 px, so watch disk on small instances.
+- **Single-process job queue.** One upload processes at a time; there is no worker queue yet.
 
 ## License and credits
 
 **Code: MIT. Weights: AGPL-3.0.**
 
-The Python in this repo (app, pipeline, tracker, dashboard) is MIT, see `LICENSE`. The
-detector weights in `models/plate_detector_yolo.onnx` are a fine-tune of Ultralytics YOLOv8n
-and therefore carry **AGPL-3.0**: if you run them as a network service you have to offer the
-corresponding source, and redistribution passes those terms on. Commercial use without AGPL
-obligations needs an Ultralytics commercial licence, or retraining the detector on a
-permissive architecture. The OCR models inside `rapidocr-onnxruntime` are third-party
-pretrained weights under their own terms.
+The Python here (app, pipeline, tracker, dashboard) is MIT - see [LICENSE](LICENSE). The
+detector in `models/plate_detector_yolo.onnx` is a fine-tune of Ultralytics YOLOv8n and carries
+**AGPL-3.0**: running it as a network service means offering the corresponding source, and
+redistribution passes those terms on. Commercial use without AGPL obligations needs an
+Ultralytics commercial licence or a detector retrained on a permissive architecture. The OCR
+models inside `rapidocr-onnxruntime` are third-party pretrained weights under their own terms.
 
-The detector, OCR passes and Indian-format validator are shared with
+Detector, OCR passes and validator are shared with
 [platesight-in](https://github.com/ranaabhishek0702-dotcom/platesight-in), the single-image
 demo. This repo adds the video pipeline, tracker, event log and dashboard.
 
 ## What I would do next
 
-1. **Multi-frame voting per track** instead of one OCR call: read the 3 best frames and take a
-   confidence-weighted majority, which fixes the wrong-best-frame failure.
-2. **Tiling for small plates** (2x2 overlapping crops on 1440p) so distant plates become
-   readable, with a per-tile merge.
-3. **Cross-video dedupe** by plate text + time window, so a camera feed that reconnects does
-   not duplicate every vehicle.
-4. **Appearance features** (colour histogram or a small embedding) in the tracker to survive
+1. **Multi-frame voting per track** - read the 3 best frames and take a confidence-weighted
+   majority, so one blurred best frame cannot poison the event.
+2. **Tiling for small plates** - 2x2 overlapping crops on 1440p, merged with NMS, to make
+   distant plates readable.
+3. **Cross-video dedupe** by plate text and time window, for cameras that reconnect mid-stream.
+4. **Appearance features** (colour histogram or a small embedding) so the tracker survives
    crossings and occlusions.
-5. **RTSP / camera ingest** and a background worker queue, so one upload does not block the
-   server process.
+5. **RTSP ingest and a worker queue**, so a camera feed can run continuously without blocking
+   the web process.
