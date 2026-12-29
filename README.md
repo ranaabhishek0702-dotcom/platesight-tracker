@@ -92,7 +92,8 @@ defaults to 2; stride 1 is the most accurate and the slowest.
 
 No clip handy? **Try the sample clip** on the upload card runs the 2-second Kolkata clip in
 `examples/sample-traffic.mp4` through the same pipeline and opens its job page. It takes a few
-seconds locally and about five minutes on the free tier.
+seconds locally and about two minutes on the free tier (26 frames at ~11 s each, plus the model
+load).
 
 ### Live demo
 
