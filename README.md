@@ -1,3 +1,5 @@
+<img src="docs/logo.svg" alt="PlateSight Tracker" width="300">
+
 # PlateSight Tracker
 
 **Video in, plate events out.** Upload a traffic clip and every number plate is tracked across frames, read once on its best frame, and logged as a single searchable event.

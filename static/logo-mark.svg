@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="3 7 54 30" width="54" height="30" role="img" aria-label="PlateSight">
+  <rect x="4.5" y="9" width="51" height="26" rx="6.5" fill="none" stroke="#16181d" stroke-width="3"/>
+  <path d="M10 16.5V13.5h3.2M50 16.5V13.5h-3.2M10 27.5v3h3.2M50 27.5v3h-3.2"
+        fill="none" stroke="#1f6feb" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="21.5" y="19.5" width="17" height="5" rx="2.5" fill="#16181d"/>
+</svg>

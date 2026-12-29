@@ -41,6 +41,7 @@ body {
 }
 
 .brand-sub { color: var(--muted); font-weight: 500; }
+.logo { height: 28px; width: auto; display: block; }
 
 .dot {
   width: 10px; height: 10px; border-radius: 3px;

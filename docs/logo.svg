@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 352 44" width="352" height="44" role="img" aria-label="PlateSight Tracker">
+  <g>
+    <rect x="4.5" y="9" width="51" height="26" rx="6.5" fill="none" stroke="#16181d" stroke-width="3"/>
+    <path d="M10 16.5V13.5h3.2M50 16.5V13.5h-3.2M10 27.5v3h3.2M50 27.5v3h-3.2"
+          fill="none" stroke="#1f6feb" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="21.5" y="19.5" width="17" height="5" rx="2.5" fill="#16181d"/>
+  </g>
+  <text x="70" y="30" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+        font-size="27" letter-spacing="-0.4">
+    <tspan font-weight="700" fill="#16181d">PlateSight</tspan><tspan font-weight="400" fill="#6b7280" dx="6">Tracker</tspan>
+  </text>
+</svg>
