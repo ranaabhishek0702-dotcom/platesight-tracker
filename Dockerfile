@@ -14,12 +14,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# rapidocr-onnxruntime pulls the GUI build of OpenCV; swap in the headless build
+# so the image needs no X libraries.
+RUN pip install --no-cache-dir -r requirements.txt \
+    && (pip uninstall -y opencv-python || true) \
+    && pip install --no-cache-dir --no-deps --force-reinstall opencv-python-headless==4.11.0.86
 
 COPY src/ ./src/
 COPY templates/ ./templates/
 COPY static/ ./static/
 COPY models/plate_detector_yolo.onnx ./models/plate_detector_yolo.onnx
+COPY examples/ ./examples/
 COPY app.py ./
 
 RUN mkdir -p /app/data/uploads /app/data/media /app/data/thumbs \
