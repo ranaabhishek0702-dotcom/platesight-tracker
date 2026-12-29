@@ -4,7 +4,7 @@
 
 **Video in, plate events out.** Upload a traffic clip and every number plate is tracked across frames, read once on its best frame, and logged as a single searchable event.
 
-[![Live demo](https://img.shields.io/badge/live%20demo-coming%20soon-lightgrey)](#live-demo)
+[![Live demo](https://img.shields.io/badge/live%20demo-platesight--tracker.onrender.com-1f6feb)](https://platesight-tracker.onrender.com)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-3776AB?logo=python&logoColor=white)](requirements.txt)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.162-009688?logo=fastapi&logoColor=white)](app.py)
 [![ONNX Runtime](https://img.shields.io/badge/ONNX%20Runtime-CPU%20only-005CED?logo=onnx&logoColor=white)](requirements.txt)
@@ -90,7 +90,13 @@ Upload a 10-second 1080p clip. Frame stride 2 or 3 trades accuracy for speed on 
 
 ### Live demo
 
-Coming after the first deploy - this line and the badge above get the URL.
+**https://platesight-tracker.onrender.com** - free Render tier, so the first request after an
+idle spell waits for the container to boot (about 30 s), and CPU is roughly a tenth of a normal
+machine: expect a 10-second clip to take minutes rather than the 28 s measured on a full core.
+Frame stride 3-4 is the practical setting there.
+
+The free tier also has no persistent disk, so the SQLite file lives inside the container: the
+events list starts empty again after any restart or redeploy, until someone processes a clip.
 
 ## API
 
@@ -161,7 +167,11 @@ curl "http://localhost:8000/api/events?job_id=3f0049f70506"
   recall on a labelled set.
 - **Annotated output is re-encoded with `mp4v`**: ~12 MB for this 10 s clip, ~70 MB for a
   14 s clip at 1600 px, so watch disk on small instances.
-- **Single-process job queue.** One upload processes at a time; there is no worker queue yet.
+- **Free-tier storage is ephemeral.** On Render's free plan the container filesystem is
+  recreated on every restart and deploy, so the SQLite database, thumbnails and annotated
+  videos go with it. A mounted disk at `DATA_DIR` (paid plans) is what makes them durable.
+- **Single-process job queue.** Uploads run in a thread inside the web process; there is no
+  worker queue yet.
 
 ## License and credits
 
