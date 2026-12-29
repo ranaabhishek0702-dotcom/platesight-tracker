@@ -6,7 +6,9 @@ model, OCR is RapidOCR, both run on ONNX Runtime (CPU only, no PyTorch).
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -25,8 +27,14 @@ from src.plate_ocr import PlateReader
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("DATA_DIR", os.path.join(BASE_DIR, "data"))
 MODEL_PATH = os.environ.get("MODEL_PATH", os.path.join(BASE_DIR, "models", "plate_detector_yolo.onnx"))
-MAX_WIDTH = int(os.environ.get("MAX_WIDTH", "1600"))
+# 1280 px is the memory guard: the free Render instance has 512 MB, and a full
+# 1440p clip is enough to get the container restarted mid-job.
+MAX_WIDTH = int(os.environ.get("MAX_WIDTH", "1280"))
 MAX_UPLOAD_MB = int(os.environ.get("MAX_UPLOAD_MB", "120"))
+DEFAULT_STRIDE = int(os.environ.get("DEFAULT_STRIDE", "2"))
+SAMPLE_VIDEO = os.path.join(BASE_DIR, "examples", "sample-traffic.mp4")
+SEED_JSON = os.path.join(BASE_DIR, "seed", "sample_events.json")
+SEED_THUMBS = os.path.join(BASE_DIR, "seed", "thumbs")
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
 for sub in ("uploads", "media", "thumbs"):
@@ -60,6 +68,22 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def seed_sample_events() -> None:
+    """A cold instance has an empty database; show one real sample run instead of a blank page."""
+    if store.count_events() > 0 or not os.path.exists(SEED_JSON):
+        return
+    with open(SEED_JSON, encoding="utf-8") as handle:
+        payload = json.load(handle)
+    thumbs_dir = os.path.join(DATA_DIR, "thumbs")
+    for event in payload.get("events", []):
+        thumb = event.get("thumbnail")
+        if thumb:
+            src = os.path.join(SEED_THUMBS, thumb)
+            if os.path.exists(src):
+                shutil.copyfile(src, os.path.join(thumbs_dir, thumb))
+        store.add_event({**event, "source": "sample"})
+
+
 def _reset_stale_jobs() -> None:
     """A restart kills in-flight work; say so instead of showing a stuck job."""
     for job in store.recent_jobs(limit=50):
@@ -68,7 +92,7 @@ def _reset_stale_jobs() -> None:
                              error="interrupted by a server restart")
 
 
-def _run_job(job_id: str, path: str, filename: str) -> None:
+def _run_job(job_id: str, path: str, filename: str, stride: int = DEFAULT_STRIDE) -> None:
     try:
         detector, reader = get_models()
 
@@ -77,7 +101,7 @@ def _run_job(job_id: str, path: str, filename: str) -> None:
 
         store.update_job(job_id, status="processing", progress=0.0)
         result = process_video(job_id, path, filename, store, DATA_DIR, detector, reader,
-                               max_width=MAX_WIDTH, progress=progress)
+                               max_width=MAX_WIDTH, stride=stride, progress=progress)
         store.update_job(job_id, status="done", progress=100.0, finished_at=_now(),
                          frames=result.frames, fps=round(result.fps, 2),
                          duration_s=round(result.duration_s, 2), event_count=result.events,
@@ -88,12 +112,15 @@ def _run_job(job_id: str, path: str, filename: str) -> None:
 
 @app.get("/")
 def dashboard(q: str = ""):
-    return render("index.html", events=store.list_events(query=q.strip()), stats=store.stats(),
-                  query=q, jobs=store.recent_jobs(limit=5), max_upload_mb=MAX_UPLOAD_MB)
+    events = store.list_events(query=q.strip())
+    return render("index.html", events=events, stats=store.stats(), query=q,
+                  jobs=store.recent_jobs(limit=5), max_upload_mb=MAX_UPLOAD_MB,
+                  default_stride=DEFAULT_STRIDE,
+                  has_sample=any(e.get("source") == "sample" for e in events))
 
 
 @app.post("/upload")
-async def upload(file: UploadFile = File(...), stride: int = Form(1)):
+async def upload(file: UploadFile = File(...), stride: int = Form(DEFAULT_STRIDE)):
     name = os.path.basename(file.filename or "upload")
     ext = os.path.splitext(name)[1].lower()
     stride = max(1, min(4, int(stride)))
@@ -122,7 +149,22 @@ async def upload(file: UploadFile = File(...), stride: int = Form(1)):
 
     store.create_job({"id": job_id, "filename": name, "status": "queued", "created_at": _now(),
                       "media_name": None, "media_type": "video"})
-    threading.Thread(target=_run_job, args=(job_id, path, name), daemon=True).start()
+    threading.Thread(target=_run_job, args=(job_id, path, name, stride), daemon=True).start()
+    return RedirectResponse(f"/jobs/{job_id}", status_code=303)
+
+
+@app.post("/sample")
+def run_sample(stride: int = Form(DEFAULT_STRIDE)):
+    """Queue the bundled sample clip through the same job path as a real upload."""
+    if not os.path.exists(SAMPLE_VIDEO):
+        return render("error.html", status_code=500, message="The bundled sample clip is missing.")
+    job_id = uuid.uuid4().hex[:12]
+    path = os.path.join(DATA_DIR, "uploads", f"{job_id}.mp4")
+    shutil.copyfile(SAMPLE_VIDEO, path)
+    store.create_job({"id": job_id, "filename": "sample-traffic.mp4", "status": "queued",
+                      "created_at": _now(), "media_name": None, "media_type": "video"})
+    threading.Thread(target=_run_job, args=(job_id, path, "sample-traffic.mp4", stride),
+                     daemon=True).start()
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 
@@ -162,6 +204,7 @@ def healthz():
 
 
 _reset_stale_jobs()
+seed_sample_events()
 
 if __name__ == "__main__":
     import uvicorn

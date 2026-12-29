@@ -1,0 +1,29 @@
+{
+  "meta": {
+    "what": "Recorded output of the bundled sample clip, produced by this app's own pipeline.",
+    "clip": "examples/sample-traffic.mp4 (1000x720, 2.2 s, 52 frames, crop of Pexels Kolkata street footage)",
+    "params": {
+      "max_width": 1280,
+      "stride": 2,
+      "detector_conf": 0.35,
+      "min_hits": 3
+    },
+    "loaded_when": "on startup, only if the events table is empty"
+  },
+  "events": [
+    {
+      "job_id": "sample-run",
+      "video_name": "sample-traffic.mp4",
+      "plate_text": "WB02AX4119",
+      "raw_text": "WB0ZAX4119",
+      "is_valid": 1,
+      "first_seen_s": 0.58,
+      "last_seen_s": 2.08,
+      "frame_count": 19,
+      "det_conf": 0.851,
+      "ocr_conf": 0.906,
+      "thumbnail": "sample-traffic-t1.jpg",
+      "created_at": "2026-12-29T17:00:43+00:00"
+    }
+  ]
+}

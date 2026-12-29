@@ -86,7 +86,13 @@ Render (free tier): `render.yaml` is included, the app reads `PORT`, health chec
 Mount a disk at `DATA_DIR` (default `./data`) if events should survive a redeploy - the SQLite
 database, thumbnails and annotated videos all live there.
 
-Upload a 10-second 1080p clip. Frame stride 2 or 3 trades accuracy for speed on longer clips.
+Upload a 10-second 1080p clip - uploads are downscaled to 1280 px wide before detection, which
+is what keeps a phone video from blowing past the memory limit of a free instance. Frame stride
+defaults to 2; stride 1 is the most accurate and the slowest.
+
+No clip handy? **Try the sample clip** on the upload card runs the 2-second Kolkata clip in
+`examples/sample-traffic.mp4` through the same pipeline and opens its job page. It takes a few
+seconds locally and about five minutes on the free tier.
 
 ### Live demo
 
@@ -99,7 +105,11 @@ testing, which is the 512 MB memory cap, not a code path. Frame stride 3-4 is th
 setting there.
 
 The free tier also has no persistent disk, so the SQLite file lives inside the container: the
-events list starts empty again after any restart or redeploy, until someone processes a clip.
+events list is wiped by any restart or redeploy. So a cold instance is never a blank page - on
+first boot the app loads `seed/sample_events.json`, which is the recorded output of a real run
+of the bundled sample clip, and marks those rows **sample run** in the table. They are real
+measurements from this pipeline, not invented rows, and they are replaced by your own events as
+soon as you process a clip.
 
 ## API
 
@@ -152,7 +162,9 @@ curl "http://localhost:8000/api/events?job_id=3f0049f70506"
 | `src/plate_ocr.py` | RapidOCR passes: fast rec-only, DBNet, CLAHE fallback |
 | `src/plate_format.py` | Indian plate syntax validation and correction |
 | `src/db.py` | SQLite schema and queries |
-| `templates/`, `static/` | Server-rendered UI, one stylesheet |
+| `templates/`, `static/` | Server-rendered UI, one stylesheet, logo and favicon |
+| `examples/sample-traffic.mp4` | 2-second sample clip behind the "Try the sample clip" button |
+| `seed/sample_events.json` | Recorded output of that sample clip, loaded when the database is empty |
 
 ## Limits
 

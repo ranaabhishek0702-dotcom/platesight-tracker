@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS events (
     det_conf REAL NOT NULL,
     ocr_conf REAL NOT NULL,
     thumbnail TEXT,
+    source TEXT NOT NULL DEFAULT 'upload',
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_events_plate ON events(plate_text);
@@ -51,6 +52,10 @@ class Store:
         os.makedirs(os.path.dirname(db_path) or ".", exist_ok=True)
         with self._connect() as conn:
             conn.executescript(SCHEMA)
+            # Older databases predate the source column.
+            columns = [row[1] for row in conn.execute("PRAGMA table_info(events)")]
+            if "source" not in columns:
+                conn.execute("ALTER TABLE events ADD COLUMN source TEXT NOT NULL DEFAULT 'upload'")
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=30)
@@ -87,10 +92,11 @@ class Store:
         with _LOCK, self._connect() as conn:
             cur = conn.execute(
                 "INSERT INTO events (job_id, video_name, plate_text, raw_text, is_valid,"
-                " first_seen_s, last_seen_s, frame_count, det_conf, ocr_conf, thumbnail, created_at)"
+                " first_seen_s, last_seen_s, frame_count, det_conf, ocr_conf, thumbnail,"
+                " source, created_at)"
                 " VALUES (:job_id, :video_name, :plate_text, :raw_text, :is_valid,"
                 " :first_seen_s, :last_seen_s, :frame_count, :det_conf, :ocr_conf, :thumbnail,"
-                " :created_at)", event)
+                " :source, :created_at)", {**{"source": "upload"}, **event})
             return int(cur.lastrowid)
 
     def merge_event(self, event_id: int, last_seen_s: float, frame_count: int,
@@ -125,6 +131,10 @@ class Store:
         with self._connect() as conn:
             rows = conn.execute(sql, params).fetchall()
         return [dict(r) for r in rows]
+
+    def count_events(self) -> int:
+        with self._connect() as conn:
+            return int(conn.execute("SELECT COUNT(*) FROM events").fetchone()[0])
 
     def stats(self) -> Dict[str, Any]:
         with self._connect() as conn:

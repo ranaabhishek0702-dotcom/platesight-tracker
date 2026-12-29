@@ -5,23 +5,29 @@
     <h1>Video in, plate events out.</h1>
     <p class="lede">Upload a traffic clip. Every plate is tracked across frames, read once on its best frame, and logged as a single searchable event.</p>
   </div>
-  <form class="upload" action="/upload" method="post" enctype="multipart/form-data">
-    <label class="file">
-      <input type="file" name="file" accept="video/*,image/*" required>
-      <span>Choose a video or image</span>
-    </label>
-    <label class="stride">
-      Frame stride
-      <select name="stride">
-        <option value="1" selected>1 (most accurate)</option>
-        <option value="2">2 (2x faster)</option>
-        <option value="3">3</option>
-        <option value="4">4 (fastest)</option>
-      </select>
-    </label>
-    <button type="submit">Process</button>
-    <p class="hint">Max {{ max_upload_mb }} MB. A 10-second 1080p clip is a good size for the free tier.</p>
-  </form>
+  <div class="upload-card">
+    <form class="upload" action="/upload" method="post" enctype="multipart/form-data">
+      <label class="file">
+        <input type="file" name="file" accept="video/*,image/*" required>
+        <span>Choose a video or image</span>
+      </label>
+      <label class="stride">
+        Frame stride
+        <select name="stride">
+          {% for n, label in [(1, "1 (most accurate)"), (2, "2 (recommended)"), (3, "3 (fastest)"), (4, "4")] %}
+          <option value="{{ n }}" {% if n == default_stride %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="submit">Process</button>
+      <p class="hint">Max {{ max_upload_mb }} MB. Clips are downscaled to 1280 px wide, so a phone video is fine.</p>
+    </form>
+    <form class="sample" action="/sample" method="post">
+      <input type="hidden" name="stride" value="{{ default_stride }}">
+      <button type="submit" class="ghost">Try the sample clip</button>
+      <p class="hint">2-second Kolkata street clip bundled with the repo, run through the same pipeline. About 5 minutes on the free tier, a few seconds locally.</p>
+    </form>
+  </div>
 </section>
 
 <section class="steps">
@@ -48,6 +54,10 @@
     </form>
   </div>
 
+  {% if has_sample %}
+  <p class="seed-note">Rows marked <span class="badge sample">sample run</span> are the recorded output of the bundled sample clip, loaded so a cold instance is not empty. Upload your own clip to add live events.</p>
+  {% endif %}
+
   {% if events %}
   <table class="events">
     <thead>
@@ -66,6 +76,7 @@
           <span class="plate">{{ e.plate_text }}</span>
           {% if e.is_valid %}<span class="badge ok">valid</span>
           {% else %}<span class="badge warn">format not verified</span>{% endif %}
+          {% if e.source == "sample" %}<span class="badge sample">sample run</span>{% endif %}
           {% if e.raw_text and e.raw_text != e.plate_text %}<div class="raw">raw read: {{ e.raw_text }}</div>{% endif %}
         </td>
         <td class="muted">{{ e.video_name }}</td>
