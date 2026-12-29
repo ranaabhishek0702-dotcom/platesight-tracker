@@ -18,15 +18,12 @@ plates went past, when, and how sure am I".
 
 ```mermaid
 flowchart LR
-    V[video upload] --> D[YOLOv8n plate detector<br/>ONNX Runtime, CPU]
-    D --> T[IoU + centroid tracker<br/>one ID per physical plate]
-    T --> B[best frame per track<br/>confidence x box area]
-    B --> O[OCR once per track<br/>RapidOCR]
-    O --> F[Indian format validator]
-    F --> DB[(SQLite events)]
-    DB --> UI[dashboard: search, counts]
-    DB --> API[JSON API]
-    DB --> MP4[annotated video]
+    A[video upload] --> B["detect<br/>YOLOv8n ONNX"]
+    B --> C["track<br/>IoU + centroid"]
+    C --> D["read once<br/>best frame, OCR"]
+    D --> E["validate<br/>Indian format"]
+    E --> F[("SQLite events")]
+    F --> G["dashboard, search, JSON API"]
 ```
 
 1. **Detect** - fine-tuned YOLOv8n exported to ONNX, letterbox + NMS, CPU only.
