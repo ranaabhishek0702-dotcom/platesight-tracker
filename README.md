@@ -90,10 +90,13 @@ Upload a 10-second 1080p clip. Frame stride 2 or 3 trades accuracy for speed on 
 
 ### Live demo
 
-**https://platesight-tracker.onrender.com** - free Render tier, so the first request after an
-idle spell waits for the container to boot (about 30 s), and CPU is roughly a tenth of a normal
-machine: expect a 10-second clip to take minutes rather than the 28 s measured on a full core.
-Frame stride 3-4 is the practical setting there.
+**https://platesight-tracker.onrender.com** - free Render tier. The first request after an idle
+spell waits for the container to boot: 17 s to first byte, measured after a 15-minute idle, then
+0.1 s while it stays warm. CPU is roughly a hundredth of a full core - about 11 s per frame
+against 0.11 s here - so a 35-frame clip takes ~6 minutes instead of 4 seconds. Keep clips short
+and at most ~1440 px wide on the free plan: a full 1440p clip restarted the instance mid-job in
+testing, which is the 512 MB memory cap, not a code path. Frame stride 3-4 is the practical
+setting there.
 
 The free tier also has no persistent disk, so the SQLite file lives inside the container: the
 events list starts empty again after any restart or redeploy, until someone processes a clip.
