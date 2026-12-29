@@ -1,0 +1,9 @@
+# Python 3.10 - 3.12 (rapidocr-onnxruntime declares <3.13, so 3.13 will not install).
+fastapi==0.162.5
+uvicorn==0.54.0
+python-multipart==0.0.32
+Jinja2==3.1.6
+numpy==2.2.6
+opencv-python-headless==4.11.0.86
+onnxruntime==1.23.2
+rapidocr-onnxruntime==1.4.4

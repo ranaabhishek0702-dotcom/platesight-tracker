@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}{{ job.filename }} - PlateSight Tracker{% endblock %}
+{% block content %}
+{% if job.status in ("queued", "processing") %}
+  <meta http-equiv="refresh" content="3">
+{% endif %}
+<section class="panel">
+  <div class="panel-head">
+    <h2>{{ job.filename }}</h2>
+    <span class="status {{ job.status }}">{{ job.status }}</span>
+  </div>
+
+  {% if job.status in ("queued", "processing") %}
+    <div class="progress"><div class="bar" style="width: {{ job.progress|round|int }}%"></div></div>
+    <p class="muted">{{ job.progress|round|int }}% - detecting, tracking and reading plates. This page refreshes itself.</p>
+  {% elif job.status == "failed" %}
+    <p class="empty">Processing failed: {{ job.error or "unknown error" }}</p>
+  {% else %}
+    <div class="meta">
+      <span>{{ job.frames }} frames</span>
+      <span>{{ "%.1f"|format(job.duration_s or 0) }}s video</span>
+      <span>{{ job.event_count or 0 }} events</span>
+    </div>
+    {% if job.media_name %}
+      <video class="player" controls preload="metadata" poster="/thumbs/{{ job.id }}-poster.jpg" src="/media/{{ job.media_name }}"></video>
+      <p class="muted">Annotated output: every tracked plate is boxed with its track ID and read text.</p>
+    {% endif %}
+  {% endif %}
+</section>
+
+{% if events %}
+<section class="panel">
+  <div class="panel-head"><h2>Events from this clip</h2></div>
+  <table class="events">
+    <thead><tr><th></th><th>Plate</th><th>First seen</th><th>Last seen</th><th>Frames</th><th>Detector</th><th>OCR</th></tr></thead>
+    <tbody>
+    {% for e in events %}
+      <tr>
+        <td class="thumbcell">{% if e.thumbnail %}<img class="thumb" src="/thumbs/{{ e.thumbnail }}" alt="plate crop">{% endif %}</td>
+        <td><span class="plate">{{ e.plate_text }}</span>
+          {% if e.is_valid %}<span class="badge ok">valid</span>{% else %}<span class="badge warn">format not verified</span>{% endif %}</td>
+        <td class="num-cell">{{ "%.1f"|format(e.first_seen_s) }}s</td>
+        <td class="num-cell">{{ "%.1f"|format(e.last_seen_s) }}s</td>
+        <td class="num-cell">{{ e.frame_count }}</td>
+        <td class="num-cell">{{ (e.det_conf * 100)|round|int }}%</td>
+        <td class="num-cell">{{ (e.ocr_conf * 100)|round|int }}%</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+<p><a href="/">Back to dashboard</a></p>
+{% endblock %}

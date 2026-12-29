@@ -1,0 +1,9 @@
+# Optional: deploy this folder as a free Render Docker web service.
+services:
+  - type: web
+    name: platesight-tracker
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    autoDeploy: true

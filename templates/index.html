@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <div>
+    <h1>Video in, plate events out.</h1>
+    <p class="lede">Upload a traffic clip. Every plate is tracked across frames, read once on its best frame, and logged as a single searchable event.</p>
+  </div>
+  <form class="upload" action="/upload" method="post" enctype="multipart/form-data">
+    <label class="file">
+      <input type="file" name="file" accept="video/*,image/*" required>
+      <span>Choose a video or image</span>
+    </label>
+    <label class="stride">
+      Frame stride
+      <select name="stride">
+        <option value="1" selected>1 (most accurate)</option>
+        <option value="2">2 (2x faster)</option>
+        <option value="3">3</option>
+        <option value="4">4 (fastest)</option>
+      </select>
+    </label>
+    <button type="submit">Process</button>
+    <p class="hint">Max {{ max_upload_mb }} MB. A 10-second 1080p clip is a good size for the free tier.</p>
+  </form>
+</section>
+
+<section class="steps">
+  <div class="step"><span class="k">1</span><b>Detect</b><span>YOLOv8n plate model, ONNX Runtime on CPU</span></div>
+  <div class="step"><span class="k">2</span><b>Track</b><span>IoU + centroid matching keeps one ID per plate</span></div>
+  <div class="step"><span class="k">3</span><b>Read once</b><span>OCR runs on the best frame of each track, not every frame</span></div>
+  <div class="step"><span class="k">4</span><b>Log</b><span>SQLite event with timings, confidences and format check</span></div>
+</section>
+
+<section class="stats">
+  <div class="stat"><span class="num">{{ stats.events }}</span><span class="label">plate events</span></div>
+  <div class="stat"><span class="num">{{ stats.plates }}</span><span class="label">distinct plates</span></div>
+  <div class="stat"><span class="num">{{ stats.valid }}</span><span class="label">valid Indian format</span></div>
+  <div class="stat"><span class="num">{{ stats.videos }}</span><span class="label">videos processed</span></div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Events</h2>
+    <form class="search" action="/" method="get">
+      <input type="search" name="q" value="{{ query }}" placeholder="Search plate, raw read or video">
+      <button type="submit">Search</button>
+      {% if query %}<a class="clear" href="/">clear</a>{% endif %}
+    </form>
+  </div>
+
+  {% if events %}
+  <table class="events">
+    <thead>
+      <tr>
+        <th></th><th>Plate</th><th>Video</th><th>First seen</th><th>Last seen</th>
+        <th>Frames</th><th>Detector</th><th>OCR</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for e in events %}
+      <tr>
+        <td class="thumbcell">
+          {% if e.thumbnail %}<img class="thumb" src="/thumbs/{{ e.thumbnail }}" alt="plate crop">{% endif %}
+        </td>
+        <td>
+          <span class="plate">{{ e.plate_text }}</span>
+          {% if e.is_valid %}<span class="badge ok">valid</span>
+          {% else %}<span class="badge warn">format not verified</span>{% endif %}
+          {% if e.raw_text and e.raw_text != e.plate_text %}<div class="raw">raw read: {{ e.raw_text }}</div>{% endif %}
+        </td>
+        <td class="muted">{{ e.video_name }}</td>
+        <td class="num-cell">{{ "%.1f"|format(e.first_seen_s) }}s</td>
+        <td class="num-cell">{{ "%.1f"|format(e.last_seen_s) }}s</td>
+        <td class="num-cell">{{ e.frame_count }}</td>
+        <td class="num-cell">{{ (e.det_conf * 100)|round|int }}%</td>
+        <td class="num-cell">{{ (e.ocr_conf * 100)|round|int }}%</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p class="empty">{% if query %}No events match "{{ query }}".{% else %}No events yet. Upload a clip to start.{% endif %}</p>
+  {% endif %}
+</section>
+
+{% if jobs %}
+<section class="panel">
+  <div class="panel-head"><h2>Recent jobs</h2></div>
+  <ul class="jobs">
+    {% for j in jobs %}
+    <li>
+      <a href="/jobs/{{ j.id }}">{{ j.filename }}</a>
+      <span class="status {{ j.status }}">{{ j.status }}</span>
+      <span class="muted">{{ j.event_count or 0 }} events</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

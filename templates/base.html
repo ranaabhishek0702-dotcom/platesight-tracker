@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}PlateSight Tracker{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <span class="dot"></span>
+      PlateSight <span class="brand-sub">Tracker</span>
+    </a>
+    <nav>
+      <a href="/">Dashboard</a>
+      <a href="/api/events">API</a>
+      <a href="/api/docs">Docs</a>
+    </nav>
+  </header>
+  <main class="wrap">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="foot">
+    YOLOv8n plate detector + RapidOCR, ONNX Runtime on CPU. One event per physical plate, not one per frame.
+  </footer>
+</body>
+</html>

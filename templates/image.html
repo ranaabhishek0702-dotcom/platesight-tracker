@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Image check - PlateSight Tracker{% endblock %}
+{% block content %}
+<section class="panel">
+  <div class="panel-head"><h2>{{ filename }}</h2><a href="/">Back</a></div>
+  {% if reads %}
+    <table class="events">
+      <thead><tr><th>Plate</th><th>Format</th><th>OCR</th><th>Detector</th><th>Raw read</th></tr></thead>
+      <tbody>
+      {% for r in reads %}
+        <tr>
+          <td><span class="plate">{{ r.text or "(no read)" }}</span></td>
+          <td>{% if r.valid %}<span class="badge ok">valid</span>{% else %}<span class="badge warn">not verified</span>{% endif %}</td>
+          <td class="num-cell">{{ (r.ocr_conf * 100)|round|int }}%</td>
+          <td class="num-cell">{{ (r.det_conf * 100)|round|int }}%</td>
+          <td class="muted">{{ r.raw or "-" }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="empty">No plate found in that image.</p>
+  {% endif %}
+  <img class="preview" src="/media/{{ media_name }}" alt="annotated image">
+</section>
+{% endblock %}
