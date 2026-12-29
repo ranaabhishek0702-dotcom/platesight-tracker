@@ -25,6 +25,7 @@ COPY templates/ ./templates/
 COPY static/ ./static/
 COPY models/plate_detector_yolo.onnx ./models/plate_detector_yolo.onnx
 COPY examples/ ./examples/
+COPY seed/ ./seed/
 COPY app.py ./
 
 RUN mkdir -p /app/data/uploads /app/data/media /app/data/thumbs \
