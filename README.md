@@ -192,6 +192,21 @@ curl "http://localhost:8000/api/events?job_id=3f0049f70506"
 | `templates/`, `static/` | Server-rendered UI, one stylesheet, logo and favicon |
 | `examples/sample-traffic.mp4` | 2-second sample clip behind the "Try the sample clip" button |
 | `seed/sample_events.json` | Recorded output of that sample clip, loaded when the database is empty |
+| `training/` | Training, export and evaluation scripts copied from the archived original project |
+
+## Training and evaluation
+
+The detector was not trained in this repo. It was trained and evaluated in the original project,
+now archived: **[LicensePlateReader-LPR-](https://github.com/ranaabhishek0702-dotcom/LicensePlateReader-LPR-)**.
+That repo has the full write-up: dataset, training config, held-out results and failure analysis.
+
+The scripts that produced and measured the model are copied into [`training/`](training/) here, so
+the whole project lives in one place: `train_detector.py` (YOLOv8 fine-tune), `train.py` (legacy
+character CNN), `eval_harness.py` (CPU benchmark and failure classifier), `benchmark.py` (stage
+latency profiler), `quantize_detector.py` and `export_tflite.py` (INT8 and TFLite export),
+`compare_ocr.py` (OCR comparison). They are copies kept for reference - their paths and
+dependencies assume the original repo. No weights are duplicated: `models/plate_detector_yolo.onnx`
+here is the same detector those scripts produced.
 
 ## Limits
 
