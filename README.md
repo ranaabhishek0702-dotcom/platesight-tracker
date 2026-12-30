@@ -133,6 +133,19 @@ of the bundled sample clip, and marks those rows **sample run** in the table. Th
 measurements from this pipeline, not invented rows, and they are replaced by your own events as
 soon as you process a clip.
 
+## Job queue
+
+Every upload becomes a row in the `jobs` table with an arrival number, and one worker thread
+takes them in that order - one at a time, never two. The job page says where it is:
+
+- `queued` - "Waiting in the queue: 2 jobs ahead of this one", plus an estimated run time
+- `processing` - a progress bar, refreshed every 3 s
+- `too_big` - the estimate was over the budget, so nothing ran and the page says why
+- `done` / `failed`
+
+No upload is dropped and no job is rejected for arriving at a busy moment; a clip that is too
+long for the instance is the one exception, and it says so instead of dying half way.
+
 ## API
 
 | Endpoint | What it does |
@@ -229,8 +242,16 @@ here is the same detector those scripts produced.
 - **Free-tier storage is ephemeral.** On Render's free plan the container filesystem is
   recreated on every restart and deploy, so the SQLite database, thumbnails and annotated
   videos go with it. A mounted disk at `DATA_DIR` (paid plans) is what makes them durable.
-- **Single-process job queue.** Uploads run in a thread inside the web process; there is no
-  worker queue yet.
+- **One job at a time, in one process.** Uploads go into a database-backed queue with a single
+  worker thread, so two clips never run through the pipeline together (that is what restarted
+  the 512 MB free instance). A second upload waits, shows its position, and starts on its own.
+  There is still no separate worker process, so a restart interrupts the job that is running
+  (the queue itself survives, because it is a column in SQLite).
+- **A processing budget refuses clips that cannot finish.** At about 12 s per processed frame
+  on the free instance, a 15 minute budget allows roughly 75 frames - about 6 s of video at
+  stride 2, or 12 s at stride 4. A longer clip is stopped before it starts, with the numbers
+  and a suggested trim length on its job page. Tune with `FRAME_SECONDS` and
+  `MAX_JOB_MINUTES`.
 
 ## License and credits
 

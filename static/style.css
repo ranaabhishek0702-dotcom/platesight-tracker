@@ -287,6 +287,8 @@ table.events tr:last-child td { border-bottom: none; }
 .status.done { background: var(--ok-bg); color: var(--ok-ink); }
 .status.failed { background: #fdeaea; color: #991b1b; }
 .status.processing { background: #e8f0fe; color: #1e40af; }
+.status.queued { background: #f1f5f9; color: #475569; }
+.status.too_big { background: #fdeaea; color: #991b1b; }
 
 .progress { height: 8px; background: #eef1f5; border-radius: 999px; overflow: hidden; margin: 6px 0 10px; }
 .progress .bar { height: 100%; background: var(--accent); transition: width .4s ease; }

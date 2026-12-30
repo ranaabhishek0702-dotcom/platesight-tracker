@@ -10,17 +10,47 @@
     <span class="status {{ job.status }}">{{ job.status }}</span>
   </div>
 
-  {% if job.status in ("queued", "processing") %}
+  {% if job.status == "queued" %}
+    <p class="notice soft">
+      {% if position and position > 1 %}Waiting in the queue: {{ position - 1 }} job{{ "s" if position - 1 != 1 else "" }} ahead of this one. {% else %}Next in the queue. {% endif %}
+      It starts on its own the moment the job ahead finishes, so nothing is lost. This page refreshes itself.
+      {% if job.est_seconds %}Estimated run once it starts: about {{ "%.1f"|format(job.est_seconds / 60) }} minutes.{% endif %}
+    </p>
+  {% elif job.status == "processing" %}
     <div class="progress"><div class="bar" style="width: {{ job.progress|round|int }}%"></div></div>
     <p class="muted">{{ job.progress|round|int }}% - detecting, tracking and reading plates. This page refreshes itself.</p>
+  {% elif job.status == "too_big" %}
+    <p class="empty">{{ job.note }}</p>
   {% elif job.status == "failed" %}
     <p class="empty">Processing failed: {{ job.error or "unknown error" }}</p>
+  {% elif job.media_type == "image" %}
+    {% if job.media_name %}
+      <img class="player" src="/media/{{ job.media_name }}" alt="annotated upload">
+    {% endif %}
+    {% if reads %}
+      <table class="events">
+        <thead><tr><th>Plate</th><th>Detector</th><th>OCR</th></tr></thead>
+        <tbody>
+        {% for r in reads %}
+          <tr>
+            <td>{% if r.text %}<span class="plate">{{ r.text }}</span>{% else %}<span class="plate muted">(no read)</span>{% endif %}
+              <span class="badge {{ r.state }}">{{ labels[r.state] }}</span></td>
+            <td class="num-cell">{{ (r.det_conf * 100)|round|int }}%</td>
+            <td class="num-cell">{{ (r.ocr_conf * 100)|round|int }}%</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="empty">No plate found in that image.</p>
+    {% endif %}
   {% else %}
     <div class="meta">
       <span>{{ job.frames }} frames</span>
       <span>{{ "%.1f"|format(job.duration_s or 0) }}s video</span>
       <span>{{ (job.event_count or 0) + (job.unread_tracks or 0) }} plates tracked</span>
       {% if job.unread_tracks %}<span>{{ job.unread_tracks }} unread</span>{% endif %}
+      <span>stride {{ job.stride or 2 }}</span>
     </div>
     {% if job.media_name %}
       <video class="player" controls preload="metadata" poster="/thumbs/{{ job.id }}-poster.jpg" src="/media/{{ job.media_name }}"></video>

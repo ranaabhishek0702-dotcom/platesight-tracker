@@ -20,7 +20,7 @@
         </select>
       </label>
       <button type="submit">Process</button>
-      <p class="hint">Max {{ max_upload_mb }} MB, downscaled to 1280 px wide. Get close enough that the plate fills a good part of the frame, hold steady, and prefer a 3-second clip or three shots over one shaky photo.</p>
+      <p class="hint">Max {{ max_upload_mb }} MB, downscaled to 1280 px wide. Get close enough that the plate fills a good part of the frame, hold steady, and prefer a 3-second clip or three shots over one shaky photo. Clips run one at a time: an upload that arrives while another is running waits in the queue and starts on its own.</p>
     </form>
     <form class="sample" action="/sample" method="post">
       <input type="hidden" name="stride" value="{{ default_stride }}">
@@ -115,7 +115,8 @@
     <li>
       <a href="/jobs/{{ j.id }}">{{ j.filename }}</a>
       <span class="status {{ j.status }}">{{ j.status }}</span>
-      <span class="muted">{{ j.event_count or 0 }} read{% if j.unread_tracks %} · {{ j.unread_tracks }} missed{% endif %}</span>
+      {% if j.status == "queued" and positions and positions.get(j.id) %}<span class="muted">position {{ positions[j.id] }} in the queue</span>{% endif %}
+      {% if j.status == "done" %}<span class="muted">{{ j.event_count or 0 }} read{% if j.unread_tracks %} · {{ j.unread_tracks }} missed{% endif %}</span>{% endif %}
     </li>
     {% endfor %}
   </ul>

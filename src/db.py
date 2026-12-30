@@ -24,7 +24,13 @@ CREATE TABLE IF NOT EXISTS jobs (
     error TEXT,
     media_name TEXT,
     media_type TEXT,
-    unread_tracks INTEGER DEFAULT 0
+    unread_tracks INTEGER DEFAULT 0,
+    stride INTEGER DEFAULT 2,
+    source_path TEXT,
+    note TEXT,
+    reads_json TEXT,
+    est_seconds REAL,
+    seq INTEGER
 );
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -61,8 +67,15 @@ class Store:
             if "state" not in columns:
                 conn.execute("ALTER TABLE events ADD COLUMN state TEXT NOT NULL DEFAULT 'review'")
             job_columns = [row[1] for row in conn.execute("PRAGMA table_info(jobs)")]
-            if "unread_tracks" not in job_columns:
-                conn.execute("ALTER TABLE jobs ADD COLUMN unread_tracks INTEGER DEFAULT 0")
+            for column, ddl in (("unread_tracks", "INTEGER DEFAULT 0"),
+                                ("stride", "INTEGER DEFAULT 2"),
+                                ("source_path", "TEXT"),
+                                ("note", "TEXT"),
+                                ("reads_json", "TEXT"),
+                                ("seq", "INTEGER"),
+                                ("est_seconds", "REAL")):
+                if column not in job_columns:
+                    conn.execute(f"ALTER TABLE jobs ADD COLUMN {column} {ddl}")
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=30)
@@ -70,11 +83,43 @@ class Store:
         return conn
 
     # -- jobs ---------------------------------------------------------------
+    JOB_COLUMNS = ("id", "filename", "status", "created_at", "media_name", "media_type",
+                   "stride", "source_path", "note", "frames", "fps", "duration_s",
+                   "est_seconds", "event_count", "unread_tracks", "seq")
+
     def create_job(self, job: Dict[str, Any]) -> None:
+        data = {key: job.get(key) for key in self.JOB_COLUMNS if key in job}
         with _LOCK, self._connect() as conn:
-            conn.execute(
-                "INSERT INTO jobs (id, filename, status, progress, created_at, media_name, media_type)"
-                " VALUES (:id, :filename, :status, 0, :created_at, :media_name, :media_type)", job)
+            # seq is the arrival order: it decides both the queue order and the
+            # position shown on the job page, so the two can never disagree.
+            if "seq" not in data:
+                row = conn.execute("SELECT COALESCE(MAX(seq), 0) FROM jobs").fetchone()
+                data["seq"] = int(row[0]) + 1
+            columns = ", ".join(data)
+            marks = ", ".join(f":{name}" for name in data)
+            conn.execute(f"INSERT INTO jobs ({columns}) VALUES ({marks})", data)
+
+    def queue_position(self, job_id: str) -> int:
+        """1 means this job is next; 0 means it is not waiting in the queue."""
+        job = self.get_job(job_id)
+        if not job or job["status"] != "queued":
+            return 0
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) FROM jobs WHERE status = 'queued' AND seq < ?",
+                (job.get("seq") or 0,)).fetchone()
+        return int(row[0]) + 1
+
+    def next_queued_job(self) -> Optional[Dict[str, Any]]:
+        """The one job the single worker should run next: first in, first out."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM jobs WHERE status = 'queued' ORDER BY seq ASC LIMIT 1").fetchone()
+        return dict(row) if row else None
+
+    def queued_count(self) -> int:
+        with self._connect() as conn:
+            return int(conn.execute("SELECT COUNT(*) FROM jobs WHERE status = 'queued'").fetchone()[0])
 
     def update_job(self, job_id: str, **fields: Any) -> None:
         if not fields:
@@ -91,7 +136,7 @@ class Store:
     def recent_jobs(self, limit: int = 10) -> List[Dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+                "SELECT * FROM jobs ORDER BY seq DESC, created_at DESC LIMIT ?", (limit,)).fetchall()
         return [dict(r) for r in rows]
 
     # -- events -------------------------------------------------------------
