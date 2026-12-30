@@ -19,7 +19,8 @@
     <div class="meta">
       <span>{{ job.frames }} frames</span>
       <span>{{ "%.1f"|format(job.duration_s or 0) }}s video</span>
-      <span>{{ job.event_count or 0 }} events</span>
+      <span>{{ (job.event_count or 0) + (job.unread_tracks or 0) }} plates tracked</span>
+      {% if job.unread_tracks %}<span>{{ job.unread_tracks }} unread</span>{% endif %}
     </div>
     {% if job.media_name %}
       <video class="player" controls preload="metadata" poster="/thumbs/{{ job.id }}-poster.jpg" src="/media/{{ job.media_name }}"></video>

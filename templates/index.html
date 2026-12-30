@@ -115,7 +115,7 @@
     <li>
       <a href="/jobs/{{ j.id }}">{{ j.filename }}</a>
       <span class="status {{ j.status }}">{{ j.status }}</span>
-      <span class="muted">{{ j.event_count or 0 }} events</span>
+      <span class="muted">{{ j.event_count or 0 }} read{% if j.unread_tracks %} &middot; {{ j.unread_tracks }} missed{% endif %}</span>
     </li>
     {% endfor %}
   </ul>
