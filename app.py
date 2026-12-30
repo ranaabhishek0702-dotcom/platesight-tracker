@@ -22,6 +22,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from src.db import Store
 from src.detector import PlateDetector
 from src.pipeline import process_image, process_video
+from src import triage
 from src.plate_ocr import PlateReader
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -81,7 +82,9 @@ def seed_sample_events() -> None:
             src = os.path.join(SEED_THUMBS, thumb)
             if os.path.exists(src):
                 shutil.copyfile(src, os.path.join(thumbs_dir, thumb))
-        store.add_event({**event, "source": "sample"})
+        state = triage.triage(event.get("plate_text", ""), bool(event.get("is_valid")),
+                              float(event.get("ocr_conf") or 0.0))
+        store.add_event({**event, "source": "sample", "state": state})
 
 
 def _reset_stale_jobs() -> None:
@@ -105,15 +108,18 @@ def _run_job(job_id: str, path: str, filename: str, stride: int = DEFAULT_STRIDE
         store.update_job(job_id, status="done", progress=100.0, finished_at=_now(),
                          frames=result.frames, fps=round(result.fps, 2),
                          duration_s=round(result.duration_s, 2), event_count=result.events,
+                         unread_tracks=result.missed,
                          media_name=result.media_name, media_type="video")
     except Exception as exc:  # noqa: BLE001 - the reason belongs on the job page
         store.update_job(job_id, status="failed", finished_at=_now(), error=str(exc)[:500])
 
 
 @app.get("/")
-def dashboard(q: str = ""):
-    events = store.list_events(query=q.strip())
-    return render("index.html", events=events, stats=store.stats(), query=q,
+def dashboard(q: str = "", state: str = ""):
+    state = state if state in triage.STATES else ""
+    events = store.list_events(query=q.strip(), state=state)
+    return render("index.html", events=events, stats=store.stats(), query=q, state=state,
+                  states=triage.STATES, labels=triage.LABELS, accept_conf=triage.ACCEPT_CONF,
                   jobs=store.recent_jobs(limit=5), max_upload_mb=MAX_UPLOAD_MB,
                   default_stride=DEFAULT_STRIDE,
                   has_sample=any(e.get("source") == "sample" for e in events))
@@ -145,7 +151,9 @@ async def upload(file: UploadFile = File(...), stride: int = Form(DEFAULT_STRIDE
         except Exception as exc:  # noqa: BLE001
             return render("error.html", status_code=400, message=f"Could not read that image: {exc}")
         return render("image.html", reads=result["reads"], media_name=result["media_name"],
-                      filename=name)
+                      filename=name, labels=triage.LABELS,
+                      states=[triage.triage(r["text"], r["valid"], r["ocr_conf"])
+                              for r in result["reads"]])
 
     store.create_job({"id": job_id, "filename": name, "status": "queued", "created_at": _now(),
                       "media_name": None, "media_type": "video"})
@@ -173,7 +181,11 @@ def job_page(job_id: str):
     job = store.get_job(job_id)
     if not job:
         return render("error.html", status_code=404, message="No such job.")
-    return render("job.html", job=job, events=store.list_events(job_id=job_id))
+    events = store.list_events(job_id=job_id)
+    seen = sum(1 for e in events if e["state"] != triage.MISSED)
+    return render("job.html", job=job, events=events, labels=triage.LABELS,
+                  missed=sum(1 for e in events if e["state"] == triage.MISSED),
+                  seen_but_unread=(job.get("unread_tracks") or 0), read_ok=seen)
 
 
 @app.get("/media/{name}")
@@ -193,9 +205,12 @@ def thumb(name: str):
 
 
 @app.get("/api/events")
-def api_events(q: str = "", job_id: str = "", limit: int = 200):
-    return {"events": store.list_events(query=q, job_id=job_id, limit=min(limit, 1000)),
-            "stats": store.stats()}
+def api_events(q: str = "", job_id: str = "", state: str = "", limit: int = 200):
+    state = state if state in triage.STATES else ""
+    return {"events": store.list_events(query=q, job_id=job_id, state=state,
+                                        limit=min(limit, 1000)),
+            "stats": store.stats(),
+            "triage": {"states": list(triage.STATES), "accept_conf": triage.ACCEPT_CONF}}
 
 
 @app.get("/healthz")

@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     event_count INTEGER DEFAULT 0,
     error TEXT,
     media_name TEXT,
-    media_type TEXT
+    media_type TEXT,
+    unread_tracks INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -39,6 +40,7 @@ CREATE TABLE IF NOT EXISTS events (
     ocr_conf REAL NOT NULL,
     thumbnail TEXT,
     source TEXT NOT NULL DEFAULT 'upload',
+    state TEXT NOT NULL DEFAULT 'review',
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_events_plate ON events(plate_text);
@@ -56,6 +58,11 @@ class Store:
             columns = [row[1] for row in conn.execute("PRAGMA table_info(events)")]
             if "source" not in columns:
                 conn.execute("ALTER TABLE events ADD COLUMN source TEXT NOT NULL DEFAULT 'upload'")
+            if "state" not in columns:
+                conn.execute("ALTER TABLE events ADD COLUMN state TEXT NOT NULL DEFAULT 'review'")
+            job_columns = [row[1] for row in conn.execute("PRAGMA table_info(jobs)")]
+            if "unread_tracks" not in job_columns:
+                conn.execute("ALTER TABLE jobs ADD COLUMN unread_tracks INTEGER DEFAULT 0")
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=30)
@@ -93,10 +100,11 @@ class Store:
             cur = conn.execute(
                 "INSERT INTO events (job_id, video_name, plate_text, raw_text, is_valid,"
                 " first_seen_s, last_seen_s, frame_count, det_conf, ocr_conf, thumbnail,"
-                " source, created_at)"
+                " source, state, created_at)"
                 " VALUES (:job_id, :video_name, :plate_text, :raw_text, :is_valid,"
                 " :first_seen_s, :last_seen_s, :frame_count, :det_conf, :ocr_conf, :thumbnail,"
-                " :source, :created_at)", {**{"source": "upload"}, **event})
+                " :source, :state, :created_at)",
+                {**{"source": "upload", "state": "review"}, **event})
             return int(cur.lastrowid)
 
     def merge_event(self, event_id: int, last_seen_s: float, frame_count: int,
@@ -114,12 +122,16 @@ class Store:
                 " ORDER BY last_seen_s DESC LIMIT 1", (job_id, plate_text)).fetchone()
         return dict(row) if row else None
 
-    def list_events(self, query: str = "", job_id: str = "", limit: int = 200) -> List[Dict[str, Any]]:
+    def list_events(self, query: str = "", job_id: str = "", state: str = "",
+                    limit: int = 200) -> List[Dict[str, Any]]:
         sql = "SELECT * FROM events"
         clauses, params = [], []
         if job_id:
             clauses.append("job_id = ?")
             params.append(job_id)
+        if state:
+            clauses.append("state = ?")
+            params.append(state)
         if query:
             clauses.append("(plate_text LIKE ? OR raw_text LIKE ? OR video_name LIKE ?)")
             like = f"%{query.upper()}%"
@@ -139,8 +151,15 @@ class Store:
     def stats(self) -> Dict[str, Any]:
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT COUNT(*) AS events, COUNT(DISTINCT plate_text) AS plates,"
-                " SUM(is_valid) AS valid, COUNT(DISTINCT job_id) AS videos FROM events").fetchone()
+                "SELECT COUNT(*) AS events,"
+                " COUNT(DISTINCT NULLIF(plate_text, '')) AS plates,"
+                " SUM(state = 'accepted') AS accepted,"
+                " SUM(state = 'review') AS review,"
+                " SUM(state = 'missed') AS missed,"
+                " SUM(is_valid) AS valid,"
+                " COUNT(DISTINCT job_id) AS videos FROM events").fetchone()
         data = dict(row)
-        data["valid"] = int(data["valid"] or 0)
+        for key in ("accepted", "review", "missed", "valid"):
+            data[key] = int(data[key] or 0)
+        data["plates"] = int(data["plates"] or 0)
         return data

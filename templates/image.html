@@ -5,12 +5,12 @@
   <div class="panel-head"><h2>{{ filename }}</h2><a href="/">Back</a></div>
   {% if reads %}
     <table class="events">
-      <thead><tr><th>Plate</th><th>Format</th><th>OCR</th><th>Detector</th><th>Raw read</th></tr></thead>
+      <thead><tr><th>Plate</th><th>State</th><th>OCR</th><th>Detector</th><th>Raw read</th></tr></thead>
       <tbody>
       {% for r in reads %}
         <tr>
-          <td><span class="plate">{{ r.text or "(no read)" }}</span></td>
-          <td>{% if r.valid %}<span class="badge ok">valid</span>{% else %}<span class="badge warn">not verified</span>{% endif %}</td>
+          <td>{% if r.text %}<span class="plate">{{ r.text }}</span>{% else %}<span class="plate muted">(no read)</span>{% endif %}</td>
+          <td><span class="badge {{ states[loop.index0] }}">{{ labels[states[loop.index0]] }}</span></td>
           <td class="num-cell">{{ (r.ocr_conf * 100)|round|int }}%</td>
           <td class="num-cell">{{ (r.det_conf * 100)|round|int }}%</td>
           <td class="muted">{{ r.raw or "-" }}</td>
@@ -20,6 +20,9 @@
     </table>
   {% else %}
     <p class="empty">No plate found in that image.</p>
+  {% endif %}
+  {% if reads and states|select("equalto", "missed")|list|length == reads|length %}
+    <p class="notice">Plate seen, too small or too blurry to read. Get closer, hold steady, and fill more of the frame with the plate.</p>
   {% endif %}
   <img class="preview" src="/media/{{ media_name }}" alt="annotated image">
 </section>

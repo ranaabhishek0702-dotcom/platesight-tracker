@@ -39,6 +39,25 @@ flowchart LR
 No PyTorch, no Ultralytics at runtime. FastAPI + SQLite + server-rendered pages, no frontend
 build step.
 
+## Reading confidence
+
+Every event, and every track, lands in one of three states:
+
+| State | Rule | What it means |
+| --- | --- | --- |
+| **accepted** | format valid **and** OCR confidence >= 0.75 | safe to treat as the plate number |
+| **needs review** | text was read, but the format failed or confidence is below 0.75 | a human should check it before it is used |
+| **missed** | a plate was tracked but OCR returned nothing | the shot was not good enough - retake it |
+
+The threshold is 0.75 because that is where the evidence splits: reads at 86-93% OCR came out
+right on the test footage, while the degraded reads at 54% and 78% were wrong plate numbers
+(`YB07ZALCN9` for `WB02AX4119`, `KB02AX2119` for the same plate). Set `TRIAGE_ACCEPT_CONF` to
+move it. The dashboard badges each row, filters by state, and counts the three states; the JSON
+API exposes `state` on every event and accepts `?state=accepted|review|missed`.
+
+A plate that is seen but never read is now a logged row and a plain message on the job page
+("Plate seen, too small or too blurry to read"), instead of an empty result that looks broken.
+
 ## Results on a real clip
 
 Kolkata street traffic, 1440p, 10.5 s, processed at 1600 px wide on **one CPU core**:
@@ -87,7 +106,9 @@ Mount a disk at `DATA_DIR` (default `./data`) if events should survive a redeplo
 database, thumbnails and annotated videos all live there.
 
 Upload a 10-second 1080p clip - uploads are downscaled to 1280 px wide before detection, which
-is what keeps a phone video from blowing past the memory limit of a free instance. Frame stride
+is what keeps a phone video from blowing past the memory limit of a free instance. Get close
+enough that the plate fills a good part of the frame, hold steady, and prefer a 3-second clip or
+three shots over one shaky photo: OCR needs roughly 80+ px of plate width and clean edges. Frame stride
 defaults to 2; stride 1 is the most accurate and the slowest.
 
 No clip handy? **Try the sample clip** on the upload card runs the 2-second Kolkata clip in
@@ -119,7 +140,7 @@ soon as you process a clip.
 | `GET /` | Dashboard, `?q=` filters by plate substring, raw read or video name |
 | `POST /upload` | Multipart upload: `file`, optional `stride` (1-4) |
 | `GET /jobs/{id}` | Job status, annotated video, events from that clip |
-| `GET /api/events` | JSON events + counts, `?q=`, `?job_id=`, `?limit=` |
+| `GET /api/events` | JSON events + counts, `?q=`, `?job_id=`, `?state=`, `?limit=` |
 | `GET /healthz` | Liveness probe |
 
 ```bash
@@ -128,6 +149,9 @@ curl -F "file=@traffic.mp4" -F "stride=1" http://localhost:8000/upload
 
 # search logged events
 curl "http://localhost:8000/api/events?q=WB02"
+
+# only the rows a human should check
+curl "http://localhost:8000/api/events?state=review"
 
 # events from one job
 curl "http://localhost:8000/api/events?job_id=3f0049f70506"
@@ -145,10 +169,12 @@ curl "http://localhost:8000/api/events?job_id=3f0049f70506"
       "det_conf": 0.629,
       "ocr_conf": 0.889,
       "video_name": "vid-d.mp4",
-      "thumbnail": "3f0049f70506-t6.jpg"
+      "thumbnail": "3f0049f70506-t6.jpg",
+      "state": "accepted"
     }
   ],
-  "stats": {"events": 3, "plates": 3, "valid": 2, "videos": 1}
+  "stats": {"events": 3, "plates": 3, "accepted": 1, "review": 2, "missed": 0, "videos": 1},
+  "triage": {"states": ["accepted", "review", "missed"], "accept_conf": 0.75}
 }
 ```
 
@@ -177,6 +203,8 @@ curl "http://localhost:8000/api/events?job_id=3f0049f70506"
   by plate text inside one clip (gap <= 2.5 s).
 - **IoU-only tracker.** No appearance embedding, so two plates that cross and swap positions
   can swap IDs.
+- **A "needs review" row is not a plate number.** It is a read the system does not trust;
+  treat it as a hint that someone should look at the crop.
 - **Format validity is a syntax check**, not a registry lookup: a valid event means the text
   looks like a real Indian plate, not that the vehicle exists.
 - **No accuracy benchmark.** The numbers above are per-clip measurements, not precision or

@@ -20,7 +20,7 @@
         </select>
       </label>
       <button type="submit">Process</button>
-      <p class="hint">Max {{ max_upload_mb }} MB. Clips are downscaled to 1280 px wide, so a phone video is fine.</p>
+      <p class="hint">Max {{ max_upload_mb }} MB, downscaled to 1280 px wide. Get close enough that the plate fills a good part of the frame, hold steady, and prefer a 3-second clip or three shots over one shaky photo.</p>
     </form>
     <form class="sample" action="/sample" method="post">
       <input type="hidden" name="stride" value="{{ default_stride }}">
@@ -38,9 +38,10 @@
 </section>
 
 <section class="stats">
-  <div class="stat"><span class="num">{{ stats.events }}</span><span class="label">plate events</span></div>
+  <div class="stat"><span class="num">{{ stats.accepted }}</span><span class="label">accepted</span></div>
+  <div class="stat"><span class="num">{{ stats.review }}</span><span class="label">needs review</span></div>
+  <div class="stat"><span class="num">{{ stats.missed }}</span><span class="label">missed reads</span></div>
   <div class="stat"><span class="num">{{ stats.plates }}</span><span class="label">distinct plates</span></div>
-  <div class="stat"><span class="num">{{ stats.valid }}</span><span class="label">valid Indian format</span></div>
   <div class="stat"><span class="num">{{ stats.videos }}</span><span class="label">videos processed</span></div>
 </section>
 
@@ -49,10 +50,19 @@
     <h2>Events</h2>
     <form class="search" action="/" method="get">
       <input type="search" name="q" value="{{ query }}" placeholder="Search plate, raw read or video">
+      {% if state %}<input type="hidden" name="state" value="{{ state }}">{% endif %}
       <button type="submit">Search</button>
-      {% if query %}<a class="clear" href="/">clear</a>{% endif %}
+      {% if query or state %}<a class="clear" href="/">clear</a>{% endif %}
     </form>
   </div>
+
+  <nav class="filters">
+    <a class="pill {% if not state %}on{% endif %}" href="/{% if query %}?q={{ query }}{% endif %}">all <span>{{ stats.events }}</span></a>
+    {% for st in states %}
+    <a class="pill {% if state == st %}on{% endif %}" href="/?state={{ st }}{% if query %}&q={{ query }}{% endif %}">{{ labels[st] }} <span>{{ stats[st] }}</span></a>
+    {% endfor %}
+    <span class="pill-note">accepted = valid format and OCR >= {{ (accept_conf * 100)|round|int }}%</span>
+  </nav>
 
   {% if has_sample %}
   <p class="seed-note">Rows marked <span class="badge sample">sample run</span> are the recorded output of the bundled sample clip, loaded so a cold instance is not empty. Upload your own clip to add live events.</p>
@@ -73,9 +83,12 @@
           {% if e.thumbnail %}<img class="thumb" src="/thumbs/{{ e.thumbnail }}" alt="plate crop">{% endif %}
         </td>
         <td>
-          <span class="plate">{{ e.plate_text }}</span>
-          {% if e.is_valid %}<span class="badge ok">valid</span>
-          {% else %}<span class="badge warn">format not verified</span>{% endif %}
+          {% if e.state == "missed" %}
+            <span class="plate muted">(no read)</span>
+          {% else %}
+            <span class="plate">{{ e.plate_text }}</span>
+          {% endif %}
+          <span class="badge {{ e.state }}">{{ labels[e.state] }}</span>
           {% if e.source == "sample" %}<span class="badge sample">sample run</span>{% endif %}
           {% if e.raw_text and e.raw_text != e.plate_text %}<div class="raw">raw read: {{ e.raw_text }}</div>{% endif %}
         </td>

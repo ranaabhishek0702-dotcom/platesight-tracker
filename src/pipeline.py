@@ -12,6 +12,7 @@ from typing import Any, Callable, Dict, List, Optional
 import cv2
 import numpy as np
 
+from . import triage
 from .detector import Box, PlateDetector
 from .plate_ocr import PlateReader
 from .tracker import IoUTracker, Track
@@ -24,6 +25,9 @@ class ProcessResult:
     duration_s: float = 0.0
     tracks: int = 0
     events: int = 0
+    accepted: int = 0
+    review: int = 0
+    missed: int = 0
     unread_tracks: int = 0
     media_name: str = ""
     ocr_calls: int = 0
@@ -120,10 +124,6 @@ def process_video(job_id: str, video_path: str, video_name: str, store,
             "text": read.text, "valid": read.is_valid,
             "det_conf": round(track.best_conf, 3), "ocr_conf": round(read.confidence, 3),
         })
-        if not read.text:
-            result.unread_tracks += 1
-            continue
-
         thumb_name = ""
         if track.best_crop is not None and track.best_crop.size:
             thumb_name = f"{job_id}-t{track.id}.jpg"
@@ -131,6 +131,23 @@ def process_video(job_id: str, video_path: str, video_name: str, store,
 
         first_s = track.first_frame / max(fps, 1e-6)
         last_s = track.last_frame / max(fps, 1e-6)
+        state = triage.triage(read.text, read.is_valid, read.confidence)
+
+        if state == triage.MISSED:
+            # A plate was tracked but never read: log it, so the user is told to retake
+            # instead of seeing an empty result.
+            result.missed += 1
+            result.unread_tracks += 1
+            store.add_event({
+                "job_id": job_id, "video_name": video_name, "plate_text": "",
+                "raw_text": read.raw_text or "", "is_valid": 0,
+                "first_seen_s": round(first_s, 2), "last_seen_s": round(last_s, 2),
+                "frame_count": track.hits, "det_conf": round(track.best_conf, 3),
+                "ocr_conf": round(read.confidence, 3), "thumbnail": thumb_name,
+                "state": triage.MISSED, "created_at": _now(),
+            })
+            continue
+
         existing = store.find_event(job_id, read.text)
         if existing and first_s - existing["last_seen_s"] <= 2.5:
             # Same plate re-acquired after a brief loss: keep one record.
@@ -143,9 +160,13 @@ def process_video(job_id: str, video_path: str, video_name: str, store,
             "first_seen_s": round(first_s, 2), "last_seen_s": round(last_s, 2),
             "frame_count": track.hits, "det_conf": round(track.best_conf, 3),
             "ocr_conf": round(read.confidence, 3), "thumbnail": thumb_name,
-            "created_at": _now(),
+            "state": state, "created_at": _now(),
         })
         result.events += 1
+        if state == triage.ACCEPTED:
+            result.accepted += 1
+        else:
+            result.review += 1
 
     result.ocr_calls = ocr_calls
     result.media_name = f"{job_id}.mp4"

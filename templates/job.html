@@ -25,6 +25,11 @@
       <video class="player" controls preload="metadata" poster="/thumbs/{{ job.id }}-poster.jpg" src="/media/{{ job.media_name }}"></video>
       <p class="muted">Annotated output: every tracked plate is boxed with its track ID and read text.</p>
     {% endif %}
+    {% if missed and not read_ok %}
+      <p class="notice">Plate seen, too small or too blurry to read. Nothing was logged as a plate number. Get closer, hold steady, and try a 3-second clip or three shots instead of one photo.</p>
+    {% elif missed %}
+      <p class="notice soft">{{ missed }} plate{{ "s" if missed != 1 else "" }} seen but not read - too small or too blurry for OCR. Those rows are logged as missed.</p>
+    {% endif %}
   {% endif %}
 </section>
 
@@ -37,8 +42,8 @@
     {% for e in events %}
       <tr>
         <td class="thumbcell">{% if e.thumbnail %}<img class="thumb" src="/thumbs/{{ e.thumbnail }}" alt="plate crop">{% endif %}</td>
-        <td><span class="plate">{{ e.plate_text }}</span>
-          {% if e.is_valid %}<span class="badge ok">valid</span>{% else %}<span class="badge warn">format not verified</span>{% endif %}</td>
+        <td>{% if e.state == "missed" %}<span class="plate muted">(no read)</span>{% else %}<span class="plate">{{ e.plate_text }}</span>{% endif %}
+          <span class="badge {{ e.state }}">{{ labels[e.state] }}</span></td>
         <td class="num-cell">{{ "%.1f"|format(e.first_seen_s) }}s</td>
         <td class="num-cell">{{ "%.1f"|format(e.last_seen_s) }}s</td>
         <td class="num-cell">{{ e.frame_count }}</td>
